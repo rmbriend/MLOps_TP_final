@@ -22,7 +22,8 @@ De acuerdo a los requerimientos indicados en el README.md del trabajo practico:
 
 *- Un experimento en MLflow de búsqueda de hiperparámetro.* **Completado**
 
-*- Servir el modelo implementado en AMq1 en el servicio de RESTAPI.*  **Completado**
+*- Servir el modelo implementado en AMq1 en el servicio de RESTAPI.*  **Completado** (servicio `fastapi` del
+`docker-compose.yaml`, imagen `star_web`)
 
 *- Documentar (comentarios y docstring en scripts, notebooks, y asegurar que la documentación de FastAPI esté de acuerdo al modelo).* **Completado**
 
@@ -40,7 +41,8 @@ Todo el ciclo corre localmente con Docker Compose:
    registra en MLflow.
 3. **Promoción:** el modelo candidato reemplaza al `champion` solo si mejora el F1 weighted en el mismo
    conjunto de test.
-4. **Uso:** una web local predice la clase de un objeto con el modelo `champion` vigente.
+4. **Uso:** un servicio web con REST API, dentro del mismo Compose, predice la clase de un objeto con el
+   modelo `champion` vigente.
 
 ## Arquitectura
 
@@ -53,8 +55,7 @@ Todo el ciclo corre localmente con Docker Compose:
 | MinIO | Almacenamiento S3 (buckets `data` y `mlflow`) | consola http://localhost:9001 (`minio` / `minio123`), API en el puerto 9000 |
 | PostgreSQL | Bases `airflow` y `mlflow_db` | puerto 5432 |
 | Valkey | Broker de Celery para Airflow | sin puerto expuesto |
-| Web estelar | Predicción con el modelo `champion` (corre fuera de Docker) | http://localhost:8801 |
-| FastAPI Heart Disease | Ejemplo heredado del ambiente base, solo con el perfil `all` | http://localhost:8800 |
+| Web estelar (`fastapi`) | Web y REST API de predicción con el modelo `champion` (imagen `star_web`) | http://localhost:8801 (documentación en `/docs`) |
 
 Las credenciales y los puertos son valores para desarrollo local. Pueden cambiarse en `.env`.
 
@@ -112,7 +113,10 @@ La lógica de entrenamiento está en `airflow/dags/star_training/` y también la
 
 ## Web estelar
 
-La carpeta `star_web/` contiene una web local (FastAPI y una página HTML). Carga hasta 10000 objetos de
+La carpeta `star_web/` contiene la web (FastAPI y una página HTML) y su `Dockerfile`. Corre como el servicio
+`fastapi` del `docker-compose.yaml` (contenedor `star_web`), en los perfiles `mlflow` y `all`, y reemplaza
+al ejemplo Heart Disease de la plantilla. Dentro de la red de Docker se conecta a `http://mlflow:5000` y
+`http://s3:9000`. Carga hasta 10000 objetos de
 SDSS, permite elegir uno por su `objid` y llama a `POST /api/predict`, que usa el modelo
 `star_type_model_prod@champion` de MLflow. Después de predecir, compara el resultado con la clase de SDSS.
 La documentación interactiva de su API está en http://localhost:8801/docs.
@@ -149,18 +153,13 @@ recomiendan 8 GB), acceso a Docker Hub, PyPI y `skyserver.sdss.org`, y Python 3.
 4. En Airflow (http://localhost:8080), activa y lanza con **Trigger** primero `process_etl_star_data` y,
    cuando termine en `success`, `train_star_model`. Para una prueba breve, usa `n_trials = 5`.
 
-5. Cuando exista el modelo `champion`, inicia la web:
+5. Abre la web en http://localhost:8801. El servicio ya quedó levantado en el paso 3 junto con el resto
+   del Compose; no hay que iniciar nada aparte. Antes de que exista el modelo `champion`, `POST /api/predict`
+   responde 503. Después de entrenar, la web toma el `champion` nuevo en hasta un minuto.
 
-   ```bash
-   ./iniciar-web.sh        # Linux o macOS
-   ```
-
-   ```powershell
-   .\iniciar-web.ps1       # Windows (PowerShell)
-   ```
-
-   El script crea un entorno aislado (`.venv-star-web`), instala sus dependencias y abre la web en
-   http://localhost:8801. Detén la web con `Ctrl+C`.
+   Para desarrollar la web fuera de Docker siguen disponibles `./iniciar-web.sh` (Linux o macOS) e
+   `.\iniciar-web.ps1` (Windows). Usan el mismo puerto 8801, así que antes hay que detener el contenedor con
+   `docker compose stop fastapi`.
 
 La guía completa, con la verificación de cada paso y los certificados para redes con inspección HTTPS, está
 en [STAR_SETUP.md](STAR_SETUP.md). Está escrita para Windows y PowerShell.
@@ -176,10 +175,16 @@ borrar todo, porque eso elimina los volúmenes (MinIO, PostgreSQL y MLflow).
 
 ## Pruebas
 
-Estas dos suites no necesitan instalar nada:
+Esta suite no necesita instalar nada:
 
 ```bash
 python -m unittest discover -s tests -p test_star_etl_classes.py   # conteo de clases de la ingesta
+```
+
+`test_star_web.py` necesita `fastapi`, `httpx` (el cliente de pruebas de FastAPI) y `python-dotenv`:
+
+```bash
+pip install fastapi httpx python-dotenv
 python -m unittest discover -s tests -p test_star_web.py           # web estelar
 ```
 
@@ -194,12 +199,12 @@ airflow/dags/
   train_star_model.py       DAG de entrenamiento
   star_sdss_source.py       consulta a SDSS y conteo de clases
   star_training/            lógica compartida: preparación, Optuna, registro y promoción
-dockerfiles/                imágenes de Airflow, MLflow, PostgreSQL y FastAPI
+dockerfiles/                imágenes de Airflow, MLflow y PostgreSQL
 docker-compose.yaml         definición de los servicios
 notebooks/                  notebook alternativa y notas del flujo (STAR_WORKFLOW.md)
-star_web/                   web de predicción
+star_web/                   web y REST API de predicción, con su Dockerfile (servicio fastapi)
 tests/                      pruebas unitarias
-iniciar-web.sh / .ps1       lanzadores de la web (Linux/macOS y Windows)
+iniciar-web.sh / .ps1       lanzadores de la web fuera de Docker, para desarrollo
 docs/diagramas/             diagramas editables (.drawio) y exportados (.svg)
 ```
 

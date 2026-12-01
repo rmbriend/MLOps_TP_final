@@ -187,37 +187,39 @@ services:
       timeout: 40s
       retries: 3
 
+  # Servicio que sirve el modelo: web y REST API estelar (star_web) con el
+  # modelo star_type_model_prod@champion de MLflow. Reemplaza al ejemplo
+  # Heart Disease de la plantilla.
   fastapi:
     restart: always
-    build: "./dockerfiles/fastapi"
-    image: backend_fastapi
-    container_name: fastapi
+    build: "./star_web"
+    image: star_web
+    container_name: star_web
     profiles:
+      - mlflow
       - all
     depends_on:
       mlflow:
         condition: service_healthy
-      airflow-apiserver:
+      s3:
         condition: service_healthy
     ports:
-      - "${FASTAPI_PORT:-8800}:8800"
+      - "${STAR_WEB_PORT:-8801}:8801"
     networks:
       - frontend
       - backend
     environment:
-      - AWS_ACCESS_KEY_ID=${MINIO_ACCESS_KEY:-minio}
-      - AWS_SECRET_ACCESS_KEY=${MINIO_SECRET_ACCESS_KEY:-minio123}
-      - MLFLOW_S3_ENDPOINT_URL=http://s3:9000
-      - AWS_ENDPOINT_URL_S3=http://s3:9000
-    command: >
-      uvicorn app:app 
-      --host 0.0.0.0
-      --port 8800
+      # Dentro de la red de Docker se usan los nombres de servicio, no localhost.
+      - STAR_MLFLOW_URI=http://mlflow:5000
+      - STAR_S3_ENDPOINT=http://s3:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minio}
+      - MINIO_SECRET_ACCESS_KEY=${MINIO_SECRET_ACCESS_KEY:-minio123}
+      - AWS_DEFAULT_REGION=us-east-1
     healthcheck:
-      test: curl --include --request GET http://fastapi:8800/ || exit 1
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8801/openapi.json', timeout=10)"]
       interval: 60s
       timeout: 40s
-      start_period: 120s
+      start_period: 60s
       retries: 3
 
   airflow-apiserver:
