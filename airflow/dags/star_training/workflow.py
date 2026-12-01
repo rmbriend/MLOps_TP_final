@@ -28,14 +28,26 @@ MODEL_NAME = "star_type_model_prod"
 EXPERIMENT_NAME = "star type"
 
 
+# Proporciones de la partición estratificada. La validación decide la promoción
+# a champion; el test queda como holdout fijo (mismo snapshot y semilla, mismas
+# filas) que no participa de ninguna decisión y solo se reporta.
+VAL_SIZE = 0.2
+TEST_SIZE = 0.2
+
+
 @dataclass
 class PreparedData:
+    """Snapshot preparado y partido en entrenamiento, validación y test (holdout)."""
+
     frame: pd.DataFrame
     X_train: pd.DataFrame
+    X_val: pd.DataFrame
     X_test: pd.DataFrame
     y_train: pd.Series
+    y_val: pd.Series
     y_test: pd.Series
     train_objids: list
+    val_objids: list
     test_objids: list
     sha256: str
     seed: int
@@ -45,23 +57,34 @@ def prepare_data(raw_bytes, seed=42):
     frame = prepare_d2(pd.read_csv(io.BytesIO(raw_bytes), dtype={"objid": "string"}))
     if set(frame["class"].unique()) != set(CLASSES):
         raise ValueError(f"Se requieren las tres clases: {CLASSES}")
-    train, test = train_test_split(
-        frame.index, test_size=0.2, random_state=seed, stratify=frame["class"]
+    # Primero se separa el test (holdout) y después, del resto, la validación.
+    # Ambas particiones son estratificadas y dependen solo de la semilla.
+    rest, test = train_test_split(
+        frame.index, test_size=TEST_SIZE, random_state=seed, stratify=frame["class"]
+    )
+    train, val = train_test_split(
+        rest,
+        test_size=VAL_SIZE / (1 - TEST_SIZE),
+        random_state=seed,
+        stratify=frame.loc[rest, "class"],
     )
     if frame.loc[train, "class"].value_counts().min() < 5:
         raise ValueError(
             "Cada clase requiere al menos 5 ejemplos de entrenamiento para CV=5"
         )
     return PreparedData(
-        frame,
-        frame.loc[train, D2_FEATURES].copy(),
-        frame.loc[test, D2_FEATURES].copy(),
-        frame.loc[train, "class"].astype(str),
-        frame.loc[test, "class"].astype(str),
-        frame.loc[train, "objid"].astype(str).tolist(),
-        frame.loc[test, "objid"].astype(str).tolist(),
-        hashlib.sha256(raw_bytes).hexdigest(),
-        int(seed),
+        frame=frame,
+        X_train=frame.loc[train, D2_FEATURES].copy(),
+        X_val=frame.loc[val, D2_FEATURES].copy(),
+        X_test=frame.loc[test, D2_FEATURES].copy(),
+        y_train=frame.loc[train, "class"].astype(str),
+        y_val=frame.loc[val, "class"].astype(str),
+        y_test=frame.loc[test, "class"].astype(str),
+        train_objids=frame.loc[train, "objid"].astype(str).tolist(),
+        val_objids=frame.loc[val, "objid"].astype(str).tolist(),
+        test_objids=frame.loc[test, "objid"].astype(str).tolist(),
+        sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        seed=int(seed),
     )
 
 
@@ -154,10 +177,12 @@ def search_hyperparameters(data, snapshot, n_trials=250, run_id=None, callback=N
                 "n_trials": n_trials,
                 "cv_folds": 5,
                 "seed": data.seed,
-                "test_size": 0.2,
+                "val_size": VAL_SIZE,
+                "test_size": TEST_SIZE,
                 "scoring": "f1_weighted",
                 "dataset_uri": f"s3://{snapshot['bucket']}/{snapshot['key']}",
                 "train_rows": len(data.X_train),
+                "val_rows": len(data.X_val),
                 "test_rows": len(data.X_test),
             }
         )
@@ -171,7 +196,11 @@ def search_hyperparameters(data, snapshot, n_trials=250, run_id=None, callback=N
             "preprocessing/d2.json",
         )
         mlflow.log_dict(
-            {"train_objid": data.train_objids, "test_objid": data.test_objids},
+            {
+                "train_objid": data.train_objids,
+                "val_objid": data.val_objids,
+                "test_objid": data.test_objids,
+            },
             "data/split_objids.json",
         )
         mlflow.log_dict(
@@ -366,7 +395,11 @@ def register_candidate(evaluated, name=MODEL_NAME):
 
 
 def compare_and_promote(data, candidate, min_delta=0.0, *, client=None, loader=None):
-    """Tarea final independiente: comparar en el mismo test y mover solo si mejora.
+    """Tarea final independiente: comparar en validación y mover solo si mejora.
+
+    Candidato y champion se evalúan sobre la misma partición de validación. El
+    test (holdout) no interviene en la decisión, así sus métricas siguen siendo
+    una estimación independiente.
 
     La comparación y su hash se escriben ANTES del cambio de alias. Un problema
     de descarga o esquema se propaga sin modificar champion. No hay CAS en MLflow:
@@ -421,17 +454,15 @@ def compare_and_promote(data, candidate, min_delta=0.0, *, client=None, loader=N
             "candidate_version": version_id,
             "sha256": data.sha256,
         }
-    predicted = checked_predictions(loader(f"models:/{name}/{version_id}"), data.X_test)
-    new_f1 = float(
-        f1_score(data.y_test, predicted, average="weighted", zero_division=0)
-    )
+    predicted = checked_predictions(loader(f"models:/{name}/{version_id}"), data.X_val)
+    new_f1 = float(f1_score(data.y_val, predicted, average="weighted", zero_division=0))
     old_f1 = None
     if previous is not None:
         old_prediction = checked_predictions(
-            loader(f"models:/{name}/{previous}"), data.X_test
+            loader(f"models:/{name}/{previous}"), data.X_val
         )
         old_f1 = float(
-            f1_score(data.y_test, old_prediction, average="weighted", zero_division=0)
+            f1_score(data.y_val, old_prediction, average="weighted", zero_division=0)
         )
     improve = old_f1 is None or new_f1 > old_f1 + min_delta
     result = {
@@ -449,12 +480,13 @@ def compare_and_promote(data, candidate, min_delta=0.0, *, client=None, loader=N
         "min_delta": min_delta,
         "sha256": data.sha256,
         "seed": data.seed,
-        "test_rows": len(data.X_test),
+        "comparison_set": "validation",
+        "val_rows": len(data.X_val),
     }
-    # ID de test documentado incluso si el champion proviene de otro snapshot.
-    if hasattr(data, "test_objids"):
-        result["test_objids_sha256"] = hashlib.sha256(
-            "\n".join(data.test_objids).encode()
+    # IDs de validación documentados incluso si el champion proviene de otro snapshot.
+    if hasattr(data, "val_objids"):
+        result["val_objids_sha256"] = hashlib.sha256(
+            "\n".join(data.val_objids).encode()
         ).hexdigest()
     client.log_dict(candidate["run_id"], result, "promotion/comparison.json")
     client.log_metric(candidate["run_id"], "promotion_candidate_f1_weighted", new_f1)

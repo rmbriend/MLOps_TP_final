@@ -107,6 +107,13 @@ class TrainingTests(unittest.TestCase):
         a, b = prepare_data(raw), prepare_data(raw)
         pd.testing.assert_frame_equal(a.X_train, b.X_train)
         self.assertTrue(set(a.train_objids).isdisjoint(a.test_objids))
+        self.assertTrue(set(a.train_objids).isdisjoint(a.val_objids))
+        self.assertTrue(set(a.val_objids).isdisjoint(a.test_objids))
+        self.assertEqual(
+            len(a.train_objids) + len(a.val_objids) + len(a.test_objids), 90
+        )
+        self.assertEqual((len(a.val_objids), len(a.test_objids)), (18, 18))
+        self.assertEqual(a.test_objids, b.test_objids)
         self.assertEqual(a.train_objids[0][:10], "1237645879")
         self.assertGreater(a.X_train.u.mean(), 10)
         self.assertEqual(a.sha256, hashlib.sha256(raw).hexdigest())
@@ -126,8 +133,12 @@ class TrainingTests(unittest.TestCase):
 
     def scenario(self, candidate_predictions, champion_predictions=None, version="1"):
         data = SimpleNamespace(
-            X_test=pd.DataFrame(np.zeros((3, 9)), columns=D2_FEATURES),
-            y_test=pd.Series(["GALAXY", "QSO", "STAR"]),
+            X_val=pd.DataFrame(np.zeros((3, 9)), columns=D2_FEATURES),
+            y_val=pd.Series(["GALAXY", "QSO", "STAR"]),
+            # El holdout tiene otras etiquetas: si se usara para promover, los
+            # resultados de los tests cambiarían.
+            X_test=pd.DataFrame(np.ones((3, 9)), columns=D2_FEATURES),
+            y_test=pd.Series(["STAR", "STAR", "STAR"]),
             sha256="a" * 64,
             seed=42,
         )
@@ -162,8 +173,10 @@ class TrainingTests(unittest.TestCase):
         c.set_registered_model_alias.assert_called_once_with(m["name"], "champion", "2")
         self.assertEqual(l.call_args_list[1].args[0], "models:/star_type_model_prod/1")
         self.assertEqual(result["candidate_f1_weighted"], 1.0)
-        self.assertIs(new.predict.call_args.args[0], d.X_test)
-        self.assertIs(old.predict.call_args.args[0], d.X_test)
+        # Ambos modelos se comparan en validación; el holdout no se toca.
+        self.assertIs(new.predict.call_args.args[0], d.X_val)
+        self.assertIs(old.predict.call_args.args[0], d.X_val)
+        self.assertEqual(result["comparison_set"], "validation")
 
     def test_tie_or_worse_keeps_existing_champion(self):
         for candidate in [["GALAXY", "QSO", "STAR"], ["GALAXY", "GALAXY", "GALAXY"]]:
