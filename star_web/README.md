@@ -95,4 +95,4 @@ En el contenedor estos valores los fija el `docker-compose.yaml`.
 Las credenciales MinIO se leen del `.env` del repositorio, únicamente en el
 servidor. Cliente MLflow 3.16.1 y scikit-learn 1.7.2, compatibles con el registro.
 
-Pruebas: `python -m unittest discover -s tests -p test_star_web.py`.
+Pruebas (requieren `fastapi`, `httpx` y `python-dotenv`): `python -m unittest discover -s tests -p test_star_web.py`.

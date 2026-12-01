@@ -175,10 +175,16 @@ borrar todo, porque eso elimina los volúmenes (MinIO, PostgreSQL y MLflow).
 
 ## Pruebas
 
-Estas dos suites no necesitan instalar nada:
+Esta suite no necesita instalar nada:
 
 ```bash
 python -m unittest discover -s tests -p test_star_etl_classes.py   # conteo de clases de la ingesta
+```
+
+`test_star_web.py` necesita `fastapi`, `httpx` (el cliente de pruebas de FastAPI) y `python-dotenv`:
+
+```bash
+pip install fastapi httpx python-dotenv
 python -m unittest discover -s tests -p test_star_web.py           # web estelar
 ```
 
