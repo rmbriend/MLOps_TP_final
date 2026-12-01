@@ -162,7 +162,7 @@ recomiendan 8 GB), acceso a Docker Hub, PyPI y `skyserver.sdss.org`, y Python 3.
    `docker compose stop fastapi`.
 
 La guía completa, con la verificación de cada paso y los certificados para redes con inspección HTTPS, está
-en [STAR_SETUP.md](STAR_SETUP.md). Está escrita para Windows y PowerShell.
+en [STAR_SETUP.md](STAR_SETUP.md), con comandos para Windows, Linux y macOS.
 
 ## Apagar los servicios
 
