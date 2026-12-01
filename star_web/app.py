@@ -1,4 +1,8 @@
-"""Web local y API estelar. Iniciar con start.ps1."""
+"""Web y API estelar.
+
+Corre como servicio `fastapi` del docker-compose (imagen `star_web`) o, para
+desarrollo, fuera de Docker con iniciar-web.sh / iniciar-web.ps1.
+"""
 import logging
 import os
 import threading
@@ -134,4 +138,6 @@ app = create_app()
 
 if __name__ == '__main__':
     import uvicorn
-    uvicorn.run(app, host='127.0.0.1', port=int(os.getenv('STAR_WEB_PORT', '8801')))
+    # STAR_WEB_HOST=0.0.0.0 dentro del contenedor; 127.0.0.1 al correr en local.
+    uvicorn.run(app, host=os.getenv('STAR_WEB_HOST', '127.0.0.1'),
+                port=int(os.getenv('STAR_WEB_PORT', '8801')))
