@@ -27,7 +27,7 @@ services:
         - pip_ca
   fastapi:
     build:
-      context: ./dockerfiles/fastapi
+      context: ./star_web
       secrets:
         - pip_ca
 
