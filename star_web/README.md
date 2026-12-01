@@ -1,9 +1,24 @@
 # Web mínima de clasificación estelar
 
-Abrir `http://localhost:8801` después de iniciar la app. MLflow, MinIO y el
-modelo `star_type_model_prod@champion` deben estar disponibles en el Compose existente.
+La web y su REST API corren en Docker como el servicio `fastapi` del
+`docker-compose.yaml` (imagen y contenedor `star_web`, construidos con el
+`Dockerfile` de esta carpeta). Se levantan con el resto del Compose:
 
-Requisitos: Windows, PowerShell y Python 3.11, 3.12 o 3.13 (recomendado: 3.12).
+```bash
+docker compose --profile airflow --profile mlflow up -d --build
+```
+
+Abrir `http://localhost:8801`. Para predecir debe existir el modelo
+`star_type_model_prod@champion` en MLflow. Dentro de la red de Docker el servicio
+usa `http://mlflow:5000` y `http://s3:9000`; las credenciales de MinIO llegan por
+variables de entorno desde el Compose.
+
+## Alternativa para desarrollo: fuera de Docker
+
+Antes, detener el contenedor, que usa el mismo puerto: `docker compose stop fastapi`.
+
+Requisitos: Windows, PowerShell y Python 3.11, 3.12 o 3.13 (recomendado: 3.12)
+(en Linux o macOS, usar `./iniciar-web.sh`).
 Clonar el repositorio o extraer su ZIP y abrir PowerShell en esa carpeta. No requiere Anaconda.
 
 Desde la raíz del repositorio:
@@ -19,7 +34,7 @@ Puede ejecutarse desde cualquier carpeta usando la ruta al lanzador.
 No cambia el Python de la notebook.
 Para preparar el entorno sin iniciar la web: `.\iniciar-web.ps1 -PrepareOnly`.
 
-Luego inicia un solo proceso en Windows, independiente de la API Heart Disease.
+Luego inicia un solo proceso en Windows.
 Cerrar con Ctrl+C. Para iniciar manualmente después de instalar:
 
 ```powershell
@@ -67,6 +82,9 @@ explora predicciones, no calcula una métrica de evaluación independiente.
 
 ## Configuración opcional del proceso
 
+En el contenedor estos valores los fija el `docker-compose.yaml`.
+
+- `STAR_WEB_HOST`: 127.0.0.1 en local; 0.0.0.0 en el contenedor.
 - `STAR_WEB_PORT`: 8801.
 - `STAR_MLFLOW_URI`: `http://127.0.0.1:5001`.
 - `STAR_S3_ENDPOINT`: `http://127.0.0.1:9000`.

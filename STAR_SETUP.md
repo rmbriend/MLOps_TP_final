@@ -100,7 +100,7 @@ Una vez saludables, abrir las siguientes direcciones en el navegador:
 | MLflow | [http://localhost:5001](http://localhost:5001) | Sin login en esta configuración local |
 | MinIO, consola | [http://localhost:9001](http://localhost:9001) | `minio` / `minio123` |
 | MinIO, API S3 | `http://localhost:9000` | Las mismas credenciales MinIO |
-| Web estelar, después del paso 4 | [http://localhost:8801](http://localhost:8801) | Sin login local |
+| Web estelar (servicio `fastapi`) | [http://localhost:8801](http://localhost:8801) | Sin login local; predice después del paso 3 |
 
 Los valores son para desarrollo local. Si se cambian credenciales o puertos,
 actualizar también los clientes. Las credenciales de Airflow se crean en la
@@ -113,8 +113,8 @@ designa ese mismo contenedor.
 Si otro clon usa los contenedores `postgres`, `minio`, `mlflow` o
 `airflow-apiserver`, detenerlo desde su propia carpeta antes de arrancar este.
 Cambiar solo el nombre de la carpeta no evita los conflictos de nombres y puertos.
-El perfil `all` incluye además la API del ejemplo Heart Disease en 8800, que no
-interviene en el flujo estelar. Usar los perfiles indicados arriba.
+La web estelar es el servicio `fastapi` del Compose (contenedor `star_web`) y se
+levanta con los perfiles indicados arriba.
 
 ## 2. Obtener los datos con el DAG
 
@@ -278,11 +278,25 @@ persistentes para ese caso. La celda final de inferencia carga el champion vigen
 que puede seguir siendo el modelo anterior si el candidato no lo mejoró.
 
 
-## 4. Iniciar la web y predecir
+## 4. Usar la web y predecir
 
-Con MLflow, MinIO y `star_type_model_prod@champion` disponibles, ejecutar:
+La web corre dentro de Docker como el servicio `fastapi` (contenedor `star_web`) y
+quedó levantada junto con el resto del Compose. Con `star_type_model_prod@champion`
+disponible, abrir [http://localhost:8801](http://localhost:8801). Para verificar el
+contenedor:
 
 ```powershell
+docker compose --profile airflow --profile mlflow ps fastapi
+docker compose logs fastapi
+```
+
+### Alternativa para desarrollo: la web fuera de Docker
+
+Para modificar la web sin reconstruir la imagen, primero detener el contenedor,
+que usa el mismo puerto 8801, y después ejecutar el lanzador:
+
+```powershell
+docker compose stop fastapi
 .\iniciar-web.ps1
 ```
 
@@ -313,7 +327,7 @@ La etiqueta visible es **Modelo de predicción**. La referencia SDSS viaja en lo
 datos de la página para esa comparación; no es un dato secreto.
 
 La documentación de esta API está en [http://localhost:8801/docs](http://localhost:8801/docs).
-La API de 8800 pertenece al ejemplo Heart Disease. La consulta web se cachea una
+La consulta web se cachea una
 hora y el modelo un minuto; una actualización de `champion` puede tardar ese
 minuto en reflejarse. Los objetos de la web pueden incluir datos de entrenamiento;
 la comparación visual no es una evaluación independiente del modelo.
