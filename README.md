@@ -1,33 +1,35 @@
 # Clasificación de objetos astronómicos (SDSS) con Airflow, MLflow y MinIO
 
-Integrantes :
+**Integrantes:**
 
--Miguel A. Azar (a2702)
+- Miguel A. Azar (a2702)
+- Gonzalo L. Rigirozzi (a2712)
+- Roberto M. Briend (a2608)
 
--Gonzalo L. Rigirozzi (a2712)
+## Estado del TP
 
--Roberto M. Briend (a2608)
+Requisitos de la consigna (*implementar el modelo de Aprendizaje de Máquina en el ambiente productivo*) y
+dónde se cumple cada uno:
 
-Status del TP:
+| Requisito | Estado | Dónde |
+|---|---|---|
+| Un DAG en Apache Airflow | Hecho | `process_etl_star_data` (ingesta) y `train_star_model` (entrenamiento y promoción) |
+| Un experimento en MLflow de búsqueda de hiperparámetros | Hecho | Experimento `star type`: búsqueda con Optuna, un run hijo por trial |
+| Servir el modelo en una REST API | Hecho | Servicio `fastapi` del `docker-compose.yaml` (imagen `star_web`), `POST /api/predict` en el puerto 8801 |
+| Documentar (docstrings, notebooks y FastAPI acorde al modelo) | Hecho | Este README, [STAR_SETUP.md](STAR_SETUP.md), docstrings y `/docs` de la API |
 
-De acuerdo a los requerimientos indicados en el README.md del trabajo practico:
+Los cambios desde la entrega parcial están en [CHANGELOG.md](CHANGELOG.md).
 
-*## Tarea a realizar*
+**Pendiente y limitaciones conocidas:**
 
-*La tarea es implementar el modelo que desarrollaron en Aprendizaje de Máquina en este ambiente productivo.* **Completado**
- 
- Lo mínimo que deben realizar es:
+- La web lista objetos de SDSS sin excluir los que se usaron para entrenar, así que sirve para explorar
+  predicciones, no para medir el modelo.
+- La prueba de punta a punta (levantar el stack, correr los dos DAG y predecir) es manual; los tests
+  automáticos cubren las piezas por separado. Los 4 tests de `test_star_dag_params.py` necesitan Airflow
+  y se saltean fuera del contenedor.
+- Las credenciales y la configuración son de desarrollo local; no está preparado para producción.
 
-*- Un DAG en Apache Airflow. Puede ser cualquier tarea que se desee realizar, como entrenar el modelo, un proceso ETL, etc.* **Completado**
-
-*- Un experimento en MLflow de búsqueda de hiperparámetro.* **Completado**
-
-*- Servir el modelo implementado en AMq1 en el servicio de RESTAPI.*  **Completado** (servicio `fastapi` del
-`docker-compose.yaml`, imagen `star_web`)
-
-*- Documentar (comentarios y docstring en scripts, notebooks, y asegurar que la documentación de FastAPI esté de acuerdo al modelo).* **Completado**
-
-
+## El proyecto
 
 Trabajo final de MLOps1 (CEIA, FIUBA). El proyecto clasifica objetos del catálogo
 [SDSS DR17](https://skyserver.sdss.org/dr17/) en tres clases, **GALAXY**, **QSO** y **STAR**, a partir de
@@ -39,8 +41,8 @@ Todo el ciclo corre localmente con Docker Compose:
    ejemplos de cada clase y la guarda en MinIO (un S3 local) con su hash SHA-256.
 2. **Entrenamiento:** otro DAG busca hiperparámetros con Optuna, entrena un modelo de scikit-learn y lo
    registra en MLflow.
-3. **Promoción:** el modelo candidato reemplaza al `champion` solo si mejora el F1 weighted en el mismo
-   conjunto de test.
+3. **Promoción:** el modelo candidato reemplaza al `champion` solo si mejora el F1 weighted en el conjunto
+   de validación. El test queda como holdout: no participa de ninguna decisión.
 4. **Uso:** un servicio web con REST API, dentro del mismo Compose, predice la clase de un objeto con el
    modelo `champion` vigente.
 
@@ -94,14 +96,14 @@ Es un DAG manual, con seis tareas independientes que corren en un entorno Python
 | `resolve_snapshot` | Toma la última ingesta exitosa (o el hash indicado) y verifica el CSV |
 | `search_hyperparameters` | Búsqueda con Optuna y validación cruzada de 5 folds |
 | `train_and_log_model` | Entrena el Pipeline completo (scaler y modelo) |
-| `evaluate_candidate` | Recarga el modelo y mide F1 weighted y macro en el conjunto de test |
+| `evaluate_candidate` | Recarga el modelo y mide F1 weighted y macro en el test (holdout) |
 | `register_candidate` | Crea una versión nueva de `star_type_model_prod`, sin mover el alias |
-| `compare_and_promote_champion` | Compara candidato y `champion` en el mismo test; promueve solo si el F1 weighted mejora |
+| `compare_and_promote_champion` | Compara candidato y `champion` en la misma validación; promueve solo si el F1 weighted mejora |
 
 | Parámetro | Valor por defecto | Uso |
 |---|---|---|
 | `n_trials` | 250 | Pruebas de Optuna. Usa 2 o 5 para una prueba rápida |
-| `seed` | 42 | Partición train/test y semilla de Optuna |
+| `seed` | 42 | Partición train/validación/test (60/20/20) y semilla de Optuna |
 | `snapshot_sha256` | vacío | Vacío usa la última ingesta exitosa; también acepta un hash concreto |
 | `min_delta` | 0.0 | Mejora mínima de F1 exigida para promover |
 
@@ -162,7 +164,7 @@ recomiendan 8 GB), acceso a Docker Hub, PyPI y `skyserver.sdss.org`, y Python 3.
    `docker compose stop fastapi`.
 
 La guía completa, con la verificación de cada paso y los certificados para redes con inspección HTTPS, está
-en [STAR_SETUP.md](STAR_SETUP.md). Está escrita para Windows y PowerShell.
+en [STAR_SETUP.md](STAR_SETUP.md), con comandos para Windows, Linux y macOS.
 
 ## Apagar los servicios
 
@@ -191,6 +193,8 @@ python -m unittest discover -s tests -p test_star_web.py           # web estelar
 `test_star_training.py` y `test_star_workflow.py` requieren las dependencias de
 `notebooks/requirements_star.txt` (pandas, scikit-learn, MLflow y otras).
 
+El código Python está formateado con [black](https://black.readthedocs.io/) (`black airflow/dags star_web tests`).
+
 ## Estructura del repositorio
 
 ```
@@ -214,8 +218,12 @@ docs/diagramas/             diagramas editables (.drawio) y exportados (.svg)
   conservado en MinIO permite reproducirla.
 - La regla de promoción usa solo el F1 weighted. El F1 macro y el reporte por clase se registran, pero no
   deciden.
-- El conjunto de test participa en la decisión de promoción, así que no es un benchmark independiente. La
-  web puede mostrar objetos que se usaron para entrenar.
+- Cada snapshot se parte en entrenamiento (60 %), validación (20 %) y test (20 %), de forma estratificada y
+  con la semilla `seed`. La búsqueda de hiperparámetros usa solo entrenamiento (CV de 5 folds), la promoción
+  usa solo validación y el test es un holdout fijo para ese snapshot y semilla, que solo se reporta. Los IDs
+  de cada partición quedan en `data/split_objids.json` del run.
+- Si el `champion` vigente se entrenó con otro snapshot, puede haber visto algunos objetos de la validación
+  nueva. La web puede mostrar objetos que se usaron para entrenar.
 - Esta configuración es solo para desarrollo local: las credenciales son las de ejemplo.
 
 ## Documentación adicional

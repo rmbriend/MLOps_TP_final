@@ -1,20 +1,24 @@
 # Clasificación estelar: instalación y ejecución desde un clon nuevo
 
 Esta guía corresponde al flujo **SDSS → MinIO → notebook/Optuna → MLflow → web**
-de `MLOps_TP_final`. Los comandos están escritos para **Windows y PowerShell** y
-se ejecutan desde la raíz del repositorio, en la carpeta donde se haya clonado o
-extraído. No requieren la ruta del autor, Anaconda ni el repositorio original.
+de `MLOps_TP_final`. Sirve para **Windows (PowerShell)**, **Linux** y **macOS** (bash
+o zsh). Los comandos `docker` y `docker compose` son iguales en las tres plataformas;
+donde cambia algo (entornos de Python, variables de entorno, certificados) se dan
+las dos versiones. Todo se ejecuta desde la raíz del repositorio, en la carpeta
+donde se haya clonado o extraído. No requieren la ruta del autor, Anaconda ni el
+repositorio original.
 
 El clon contiene código y configuración. Cada usuario genera sus datos,
 experimentos y modelo `champion`; no recibe los volúmenes Docker de otro equipo.
 Compose levanta la infraestructura. El entrenamiento puede ejecutarse con el DAG
-`train_star_model` o con la notebook; ambos usan el mismo código. La web se inicia
-en Windows después de disponer de un champion, siguiendo el paso 4.
+`train_star_model` o con la notebook; ambos usan el mismo código. La web estelar es
+un servicio más del Compose y predice en cuanto existe un champion (paso 4).
 
 ## 1. Requisitos y arranque
 
-- Docker Desktop iniciado, usando contenedores Linux y Docker Compose moderno
-  (`docker compose`, versión 2.14 o posterior).
+- Docker iniciado con Docker Compose moderno (`docker compose`, versión 2.14 o
+  posterior): Docker Desktop en Windows (contenedores Linux) y macOS, o Docker
+  Engine con el plugin de Compose en Linux.
 - Python de 64 bits, versión 3.11, 3.12 o 3.13; se recomienda 3.12.
 - VS Code con las extensiones Python/Jupyter, o JupyterLab para abrir la notebook.
 - Acceso a Docker Hub, PyPI y `skyserver.sdss.org`.
@@ -22,12 +26,16 @@ en Windows después de disponer de un champion, siguiendo el paso 4.
   lo permite. Airflow, el build y el entrenamiento pueden tardar varios minutos.
   Véanse los [requisitos de Airflow 3.0.2](https://airflow.apache.org/docs/apache-airflow/3.0.2/howto/docker-compose/index.html).
 
-### 1.1. Iniciar Docker Desktop
+### 1.1. Iniciar Docker
 
-Abrir **Docker Desktop** desde el menú Inicio de Windows y esperar que el motor
-esté en ejecución. Este proyecto usa contenedores **Linux**.
+- **Windows:** abrir **Docker Desktop** desde el menú Inicio y esperar que el motor
+  esté en ejecución. Este proyecto usa contenedores **Linux**.
+- **macOS:** abrir **Docker Desktop** desde Aplicaciones y esperar que el motor esté
+  en ejecución.
+- **Linux:** verificar que el servicio de Docker esté activo
+  (`sudo systemctl start docker` si hace falta).
 
-En PowerShell, comprobar:
+En la terminal, comprobar:
 
 ```powershell
 docker version
@@ -39,6 +47,24 @@ continuar con Compose: esperar que Docker Desktop termine de iniciar. Si aparece
 un error de `dockerDesktopLinuxEngine`, revisar Docker Desktop y volver a ejecutar
 `docker version` hasta que también responda Server.
 
+### 1.2. Linux y macOS: usuario de Airflow
+
+En Linux y macOS, definir el UID antes de levantar los contenedores, para que
+Airflow no cree carpetas como `root`. Hacerlo en cada terminal nueva; así no se
+modifica el `.env`, que está versionado. En Windows no hace falta.
+
+```bash
+export AIRFLOW_UID=$(id -u)
+```
+
+### 1.3. macOS: permiso de Docker sobre la carpeta del clon
+
+Si el clon está en **Escritorio**, **Documentos** o **Descargas**, macOS puede
+impedir que Docker monte sus carpetas. El síntoma es un error al levantar los
+contenedores del tipo `error while creating mount source path ... operation not
+permitted`. Para resolverlo, dar acceso a Docker en **Configuración del Sistema →
+Privacidad y seguridad → Archivos y carpetas** (o **Acceso total al disco**), o
+clonar el repositorio en otra carpeta, por ejemplo `~/proyectos`.
 
 ### 1.4. Construir y levantar los contenedores
 
@@ -54,10 +80,10 @@ docker compose --profile airflow --profile mlflow up -d --build
 segundo plano. La primera construcción descarga imágenes y dependencias y puede
 tardar varios minutos. Esperar que termine sin errores antes de pasar al DAG.
 
-El comando inicia PostgreSQL, Redis, MinIO, MLflow y los componentes de Airflow.
-También ejecuta la inicialización de Airflow y la creación de los buckets mediante
-las dependencias configuradas en Compose; no hace falta inicializarlos a mano.
-La notebook y la web estelar se ejecutan después, por separado.
+El comando inicia PostgreSQL, Redis, MinIO, MLflow, los componentes de Airflow y
+la web estelar. También ejecuta la inicialización de Airflow y la creación de los
+buckets mediante las dependencias configuradas en Compose; no hace falta
+inicializarlos a mano. La notebook, si se usa, se ejecuta después, por separado.
 
 ### 1.5. Confirmar que todos estén listos
 
@@ -67,7 +93,8 @@ docker compose --profile airflow --profile mlflow ps -a
 
 Esperar que los servicios persistentes estén `healthy`: `postgres`, `redis`,
 `s3` (contenedor `minio`), `mlflow`, `airflow-apiserver`, `airflow-scheduler`,
-`airflow-dag-processor`, `airflow-triggerer` y **`airflow-worker`**.
+`airflow-dag-processor`, `airflow-triggerer`, **`airflow-worker`** y `fastapi`
+(contenedor `star_web`).
 Repetir `ps -a` después de unos minutos si todavía están arrancando.
 
 `health: starting` durante el arranque no significa que hayan fallado.
@@ -94,7 +121,7 @@ entrenar de nuevo si el champion ya está guardado. Para detenerlos conservando 
 Una vez saludables, abrir las siguientes direcciones en el navegador:
 
 
-| Servicio | Dirección desde Windows | Acceso predeterminado |
+| Servicio | Dirección desde el equipo | Acceso predeterminado |
 |---|---|---|
 | Airflow | [http://localhost:8080](http://localhost:8080) | `airflow` / `airflow` |
 | MLflow | [http://localhost:5001](http://localhost:5001) | Sin login en esta configuración local |
@@ -106,8 +133,8 @@ Los valores son para desarrollo local. Si se cambian credenciales o puertos,
 actualizar también los clientes. Las credenciales de Airflow se crean en la
 inicialización; editar `.env` no cambia automáticamente usuarios ya existentes.
 
-Dentro de Docker se usan `http://mlflow:5000` y `http://s3:9000`; desde Windows se
-usan los puertos publicados de la tabla. `localhost` dentro de un contenedor
+Dentro de Docker se usan `http://mlflow:5000` y `http://s3:9000`; desde el equipo
+se usan los puertos publicados de la tabla. `localhost` dentro de un contenedor
 designa ese mismo contenedor.
 
 Si otro clon usa los contenedores `postgres`, `minio`, `mlflow` o
@@ -178,7 +205,7 @@ dentro de cada tarea.
 | Parámetro | Predeterminado | Uso |
 |---|---|---|
 | `n_trials` | 250 | Búsqueda completa; usar 2 o 5 para una prueba breve. |
-| `seed` | 42 | Partición train/test y semilla de Optuna. |
+| `seed` | 42 | Partición train/validación/test (60/20/20) y semilla de Optuna. |
 | `snapshot_sha256` | Sin valor (`null`) | Última ingesta exitosa al iniciar; opcionalmente indicar un hash concreto. |
 | `min_delta` | 0.0 | Se exige F1 candidato > F1 champion + este valor; 0.01 equivale a un punto de F1. |
 
@@ -196,7 +223,8 @@ tareas visibles de forma independiente:
 
 **La promoción es una tarea separada del entrenamiento y del registro.** Allí se
 evalúa al candidato y al champion vigente sobre exactamente las mismas filas y
-columnas de test. No se comparan métricas históricas de datasets diferentes.
+columnas de validación. El test (holdout) no interviene. No se comparan métricas
+históricas de datasets diferentes.
 
 - Mejora estricta del F1 weighted: promueve al candidato.
 - Empate o resultado inferior: conserva el champion; la tarea termina en Success.
@@ -224,14 +252,16 @@ condicional atómica del alias entre aplicaciones.
 
 La muestra aleatoria proviene del catálogo espectroscópico y no garantiza balance
 de clases ni ausencia de sesgos del catálogo. El F1 macro y el reporte por clase se registran,
-pero la regla de promoción usa únicamente F1 weighted. El test participa en la
-decisión de promoción; no es un benchmark independiente de todas las promociones.
+pero la regla de promoción usa únicamente F1 weighted, medido en la partición de
+validación. El test es un holdout que no participa de la promoción y solo se reporta.
 Si un champion antiguo vio objetos de un snapshot nuevo, puede existir solapamiento:
 para una evaluación científica, reservar un conjunto externo no usado al entrenar.
 
 ### 3.2. Alternativa interactiva: notebook con el mismo código
 
-Para explorar o visualizar el proceso en Windows, crear un kernel aislado:
+Para explorar o visualizar el proceso, crear un kernel aislado.
+
+Windows (PowerShell):
 
 ```powershell
 python -m venv .venv-star
@@ -239,14 +269,27 @@ python -m venv .venv-star
 .\.venv-star\Scripts\python.exe -m ipykernel install --user --name mlops-star --display-name "Python (MLOps star)"
 ```
 
-También puede usarse `py -3.12 -m venv .venv-star`. No es necesario activar el
-entorno. En VS Code/Jupyter abrir `notebooks/experiment_star_mlflow.ipynb` y
-seleccionar **Python (MLOps star)** o `.venv-star/Scripts/python.exe`.
-Si falta JupyterLab:
+Linux y macOS:
+
+```bash
+python3 -m venv .venv-star
+.venv-star/bin/python -m pip install -r notebooks/requirements_star.txt
+.venv-star/bin/python -m ipykernel install --user --name mlops-star --display-name "Python (MLOps star)"
+```
+
+En Windows también puede usarse `py -3.12 -m venv .venv-star`; en Linux y macOS,
+`python3.12 -m venv .venv-star`. No es necesario activar el entorno. En VS
+Code/Jupyter abrir `notebooks/experiment_star_mlflow.ipynb` y seleccionar
+**Python (MLOps star)**. Si falta JupyterLab:
 
 ```powershell
 .\.venv-star\Scripts\python.exe -m pip install jupyterlab
 .\.venv-star\Scripts\python.exe -m jupyterlab
+```
+
+```bash
+.venv-star/bin/python -m pip install jupyterlab
+.venv-star/bin/python -m jupyterlab
 ```
 
 Iniciar desde la raíz o `notebooks/`, reiniciar el kernel tras instalar paquetes y
@@ -293,11 +336,20 @@ docker compose logs fastapi
 ### Alternativa para desarrollo: la web fuera de Docker
 
 Para modificar la web sin reconstruir la imagen, primero detener el contenedor,
-que usa el mismo puerto 8801, y después ejecutar el lanzador:
+que usa el mismo puerto 8801, y después ejecutar el lanzador.
+
+Windows (PowerShell):
 
 ```powershell
 docker compose stop fastapi
 .\iniciar-web.ps1
+```
+
+Linux y macOS:
+
+```bash
+docker compose stop fastapi
+./iniciar-web.sh
 ```
 
 El script detecta un Python compatible, crea `.venv-star-web`, instala sus propias
@@ -313,10 +365,22 @@ python -m venv .venv-star-web
 .\.venv-star-web\Scripts\python.exe .\star_web\app.py
 ```
 
+El equivalente manual en Linux y macOS:
+
+```bash
+python3 -m venv .venv-star-web
+.venv-star-web/bin/python -m pip install -r star_web/requirements.txt
+.venv-star-web/bin/python star_web/app.py
+```
+
 Para usar otro puerto, establecer antes de iniciar:
 
 ```powershell
 $env:STAR_WEB_PORT = "8802"
+```
+
+```bash
+export STAR_WEB_PORT=8802
 ```
 
 La web consulta hasta 10000 objetos de SDSS. Cargar la lista, seleccionar un
@@ -338,10 +402,20 @@ En una conexión normal no hay pasos adicionales. Si aparece
 `CERTIFICATE_VERIFY_FAILED`, un antivirus o proxy podría inspeccionar HTTPS.
 No desactivar la validación TLS ni usar `--trusted-host` para resolverlo.
 
-### Consultas SDSS y pip de Windows
+### Consultas SDSS y pip
+
+En Windows, `preparar-ca.ps1` exporta el bundle validado a
+`airflow/config/pip-ca-bundle.pem` y activa la configuración de Compose. En Linux y
+macOS no hay script: copiar a esa ruta un bundle validado (entregado por el
+administrador de la red o exportado del sistema) y levantar Compose con el archivo
+adicional:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.ca.yaml --profile airflow --profile mlflow up -d --build
+```
 
 El secreto del build **no configura HTTPS en tiempo de ejecución**. Si también
-falla SDSS ya se generó el bundle validado con `preparar-ca.ps1`:
+falla SDSS, usar el mismo bundle para las consultas:
 
 ```powershell
 if (-not (Test-Path .\airflow\config\sdss-ca-bundle.pem)) {
@@ -349,16 +423,24 @@ if (-not (Test-Path .\airflow\config\sdss-ca-bundle.pem)) {
 }
 ```
 
+```bash
+[ -f airflow/config/sdss-ca-bundle.pem ] || cp airflow/config/pip-ca-bundle.pem airflow/config/sdss-ca-bundle.pem
+```
+
 El DAG y la web detectan ese archivo por defecto. La carpeta `airflow/config` está
 montada en los contenedores; reintentar la tarea fallida o la consulta web. Si ya
 hay un bundle propio para SDSS, conservarlo y validar cuál corresponde antes de
 reemplazarlo. La notebook descarga desde MinIO local y no consulta SDSS directamente.
 
-Si falla pip al instalar el entorno Windows, establecer en esa terminal antes de
-repetir la instalación:
+Si falla pip al instalar un entorno local de Python, establecer en esa terminal
+antes de repetir la instalación:
 
 ```powershell
 $env:PIP_CERT = (Resolve-Path .\airflow\config\pip-ca-bundle.pem).Path
+```
+
+```bash
+export PIP_CERT="$PWD/airflow/config/pip-ca-bundle.pem"
 ```
 
 Estos archivos son locales, públicos y están excluidos de Git. No contienen claves
