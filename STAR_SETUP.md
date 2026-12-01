@@ -178,7 +178,7 @@ dentro de cada tarea.
 | Parámetro | Predeterminado | Uso |
 |---|---|---|
 | `n_trials` | 250 | Búsqueda completa; usar 2 o 5 para una prueba breve. |
-| `seed` | 42 | Partición train/test y semilla de Optuna. |
+| `seed` | 42 | Partición train/validación/test (60/20/20) y semilla de Optuna. |
 | `snapshot_sha256` | Sin valor (`null`) | Última ingesta exitosa al iniciar; opcionalmente indicar un hash concreto. |
 | `min_delta` | 0.0 | Se exige F1 candidato > F1 champion + este valor; 0.01 equivale a un punto de F1. |
 
@@ -224,8 +224,8 @@ condicional atómica del alias entre aplicaciones.
 
 La muestra aleatoria proviene del catálogo espectroscópico y no garantiza balance
 de clases ni ausencia de sesgos del catálogo. El F1 macro y el reporte por clase se registran,
-pero la regla de promoción usa únicamente F1 weighted. El test participa en la
-decisión de promoción; no es un benchmark independiente de todas las promociones.
+pero la regla de promoción usa únicamente F1 weighted, medido en la partición de
+validación. El test es un holdout que no participa de la promoción y solo se reporta.
 Si un champion antiguo vio objetos de un snapshot nuevo, puede existir solapamiento:
 para una evaluación científica, reservar un conjunto externo no usado al entrenar.
 

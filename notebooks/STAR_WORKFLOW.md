@@ -37,7 +37,9 @@ validado, definir `STAR_SDSS_CA_BUNDLE` en el entorno de Airflow.
 - No se usa redshift ni coordenadas como predictores.
 - Duplicados por objid: conservar primero. Bandas <= -9000, no numéricas,
   nulas o infinitas: eliminar fila. Clases válidas: GALAXY, QSO, STAR.
-- Partición 80/20 estratificada, semilla 42. CV estratificada de 5 folds.
+- Partición estratificada 60/20/20 (entrenamiento, validación y test), semilla 42.
+  CV estratificada de 5 folds sobre entrenamiento. La validación decide la promoción;
+  el test es un holdout que solo se reporta.
 - StandardScaler dentro de Pipeline; se ajusta de nuevo en cada fold.
 - Optuna: 250 trials por defecto; SVM lineal/poly/rbf, árbol, Random Forest y KNN.
   Se maximiza F1 ponderado. Se registran también F1 macro y matriz de confusión.
@@ -62,7 +64,7 @@ siendo exclusiva para Heart Disease en el puerto 8800. La web y API estelar se e
 Las nuevas ingestas toman TOP 1000 aleatorio con `ORDER BY NEWID()`; no hay
 balanceo de clases ni garantía de representatividad de todo SDSS. Los snapshots
 anteriores se conservan. Para cambiar la muestra hay que repetir la ingesta.
-La promoción compara automáticamente ambos modelos en el mismo test,
+La promoción compara automáticamente ambos modelos en la misma validación,
 y solo una mejora estricta del F1 weighted mueve el alias champion.
 
 Para reproducir inferencia usar las versiones registradas en

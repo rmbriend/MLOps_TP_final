@@ -107,8 +107,8 @@ def _promote(reference, candidate):
     tags=["training", "SDSS", "star type"],
     doc_md="""Después de `process_etl_star_data`: snapshot S3, Optuna CV5, Pipeline
 D2 y registro sin cambiar el alias hasta la última tarea independiente.
-`compare_and_promote_champion` evalúa ambas versiones en el mismo test: mejora
-estricta mueve champion; empate o peor conserva. Sin champion, promueve el primero
+`compare_and_promote_champion` evalúa ambas versiones en la misma validación: mejora
+estricta mueve champion; empate o peor conserva. El test es un holdout que solo se reporta. Sin champion, promueve el primero
 válido. Revisar `promotion/comparison.json` y XCom final. Checkpoints en
 `s3://data/training/star/<execution_hash>/`. No ejecutar otros promotores del alias
 simultáneamente. Todas las tareas usan un entorno instalado durante el build.""",
