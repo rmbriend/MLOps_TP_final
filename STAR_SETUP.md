@@ -146,7 +146,7 @@ levanta con los perfiles indicados arriba.
 ## 2. Obtener los datos con el DAG
 
 En Airflow, iniciar sesión, buscar **`process_etl_star_data`**, habilitarlo y usar
-**Trigger DAG**. Esperar el estado **Success** de su tarea `fetch_and_store_starset`.
+**Trigger DAG**. Esperar el estado **Success** de su tarea `guardar_snapshot`.
 El DAG es manual: no se ejecuta automáticamente al levantar Compose.
 
 El archivo `airflow/dags/etl_star_data.py` aparece en Airflow porque Compose monta
